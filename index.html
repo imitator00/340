@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DISC Professional - Expert Version</title>
+    <!-- Dependencies -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+    <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;600;700;800&display=swap');
+        body { font-family: 'Pretendard', sans-serif; background-color: #f1f5f9; margin: 0; overflow-x: hidden; }
+        .glass-panel { background: rgba(255, 255, 255, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.3); }
+        .loading-spin { animation: spin 1s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, doc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global Configuration
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'disc-expert-system';
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        window.DISC_CORE = { 
+            auth, db, appId, 
+            signInAnonymously, signInWithCustomToken, onAuthStateChanged, 
+            collection, onSnapshot, query, addDoc, doc, deleteDoc, serverTimestamp 
+        };
+    </script>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useCallback } = React;
+        const { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, AreaChart, Area } = Recharts;
+
+        const TEAMS = ["준법지원팀", "동반성장팀", "감사팀", "재무팀", "Data 플랫폼팀", "홍보팀", "인사팀", "Cloud 전략팀", "방송심의소비자보호팀", "MC서비스기획팀", "Infra서비스팀", "IT개발팀", "MC개발팀"];
+
+        // DISC Question Set (28 Sets)
+        const questions = [
+            { id: 1, options: [{ t: '열정적인', p: 'i' }, { t: '과감한', p: 'D' }, { t: '치밀한', p: 'C' }, { t: '만족해 하는', p: 'S' }] },
+            { id: 2, options: [{ t: '조심성 있는', p: 'C' }, { t: '결단력 있는', p: 'D' }, { t: '확신을 주는', p: 'i' }, { t: '온화한', p: 'S' }] },
+            { id: 3, options: [{ t: '다정한', p: 'S' }, { t: '정확한', p: 'C' }, { t: '솔직하게 말하는', p: 'D' }, { t: '조용한', p: 'None' }] },
+            { id: 4, options: [{ t: '말하기 좋아하는', p: 'i' }, { t: '자제력 있는', p: 'C' }, { t: '관습을 따르는', p: 'S' }, { t: '쉽게 결론 내리는', p: 'D' }] },
+            { id: 5, options: [{ t: '도전하는', p: 'D' }, { t: '통찰력 있는', p: 'C' }, { t: '사교적인', p: 'i' }, { t: '온순한', p: 'S' }] },
+            { id: 6, options: [{ t: '부드러운', p: 'S' }, { t: '설득력 있는', p: 'i' }, { t: '겸손한', p: 'None' }, { t: '독창적인', p: 'D' }] },
+            { id: 7, options: [{ t: '표현력 있는', p: 'i' }, { t: '신중한', p: 'C' }, { t: '주도적인', p: 'D' }, { t: '잘 받아들이는', p: 'S' }] },
+            { id: 8, options: [{ t: '긍정적인', p: 'i' }, { t: '세심하게 살피는', p: 'C' }, { t: '온건한', p: 'S' }, { t: '참을성 적은', p: 'D' }] },
+            { id: 9, options: [{ t: '사려 깊은', p: 'C' }, { t: '남의 의견에 잘 동의하는', p: 'S' }, { t: '사람에게 호감을 주는', p: 'i' }, { t: '자기주장이 강한', p: 'D' }] },
+            { id: 10, options: [{ t: '용감한', p: 'D' }, { t: '격려하는', p: 'i' }, { t: '순응하는', p: 'S' }, { t: '수줍어하는', p: 'C' }] },
+            { id: 11, options: [{ t: '말이 적은', p: 'C' }, { t: '호의적인', p: 'S' }, { t: '의지가 강한', p: 'D' }, { t: '명랑한', p: 'i' }] },
+            { id: 12, options: [{ t: '남을 격려하는', p: 'i' }, { t: '친절한', p: 'S' }, { t: '분별력 있는', p: 'C' }, { t: '독립심이 강한', p: 'D' }] },
+            { id: 13, options: [{ t: '경쟁심 있는', p: 'D' }, { t: '이해심 있는', p: 'S' }, { t: '즐거운', p: 'i' }, { t: '자신을 드러내지 않는', p: 'C' }] },
+            { id: 14, options: [{ t: '기준이 높은', p: 'C' }, { t: '유순한', p: 'S' }, { t: '완고한', p: 'D' }, { t: '쾌활한', p: 'i' }] },
+            { id: 15, options: [{ t: '매력적인', p: 'i' }, { t: '생각이 깊은', p: 'C' }, { t: '의지가 굳은', p: 'D' }, { t: '일관되게 행동하는', p: 'S' }] },
+            { id: 16, options: [{ t: '논리적인', p: 'C' }, { t: '대담한', p: 'D' }, { t: '충실한', p: 'S' }, { t: '인기 있는', p: 'i' }] },
+            { id: 17, options: [{ t: '사교적인', p: 'i' }, { t: '참을성 있는', p: 'S' }, { t: '자신감 있는', p: 'D' }, { t: '점잖게 말하는', p: 'C' }] },
+            { id: 18, options: [{ t: '쉽게 따라해 주는', p: 'S' }, { t: '의욕적인', p: 'D' }, { t: '철저한', p: 'C' }, { t: '활기찬', p: 'i' }] },
+            { id: 19, options: [{ t: '적극적인', p: 'D' }, { t: '외향적인', p: 'i' }, { t: '친근한', p: 'S' }, { t: '갈등을 피하는', p: 'C' }] },
+            { id: 20, options: [{ t: '자긍심 있는', p: 'i' }, { t: '공감하는', p: 'S' }, { t: '공평한', p: 'None' }, { t: '단호한', p: 'D' }] },
+            { id: 21, options: [{ t: '절제력 있는', p: 'C' }, { t: '관대한', p: 'S' }, { t: '생동감 있는', p: 'i' }, { t: '주관이 뚜렷한', p: 'D' }] },
+            { id: 22, options: [{ t: '즉흥적인', p: 'i' }, { t: '내향적인', p: 'C' }, { t: '강인한', p: 'D' }, { t: '느긋한', p: 'S' }] },
+            { id: 23, options: [{ t: '남과 잘 어울리는', p: 'i' }, { t: '점잖은', p: 'C' }, { t: '활기 있는', p: 'D' }, { t: '너거운', p: 'S' }] },
+            { id: 24, options: [{ t: '매력이 넘치는', p: 'i' }, { t: '일 처리 방식에 만족하는', p: 'S' }, { t: '타인에게 요구가 많은', p: 'D' }, { t: '기준을 중시하는', p: 'C' }] },
+            { id: 25, options: [{ t: '자기 주장을 하는', p: 'D' }, { t: '체계적인', p: 'C' }, { t: '협력적인', p: 'S' }, { t: '경쾌한', p: 'i' }] },
+            { id: 26, options: [{ t: '유쾌한', p: 'i' }, { t: '정교한', p: 'C' }, { t: '적극적인', p: 'D' }, { t: '침착한', p: 'S' }] },
+            { id: 27, options: [{ t: '변화를 추구하는', p: 'D' }, { t: '정다운', p: 'S' }, { t: '호소력 있는', p: 'i' }, { t: '꼼꼼한', p: 'C' }] },
+            { id: 28, options: [{ t: '정중한', p: 'C' }, { t: '새로운 것을 시작하는', p: 'D' }, { t: '낙천적인', p: 'i' }, { t: '도움을 주려 하는', p: 'S' }] },
+        ];
+
+        const App = () => {
+            const [view, setView] = useState('loading');
+            const [user, setUser] = useState(null);
+            const [history, setHistory] = useState([]);
+            const [userName, setUserName] = useState('');
+            const [userTeam, setUserTeam] = useState('');
+            const [step, setStep] = useState(0);
+            const [answers, setAnswers] = useState({});
+            const [currentResult, setCurrentResult] = useState(null);
+            const [isSyncing, setIsSyncing] = useState(false);
+
+            // 1. Firebase Authentication & Data Listeners
+            useEffect(() => {
+                const initialize = async () => {
+                    if (!window.DISC_CORE) return;
+                    const { auth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, db, collection, query, onSnapshot, appId } = window.DISC_CORE;
+                    
+                    try {
+                        // Auth Setup
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    } catch (e) {
+                        console.error("Auth Failure", e);
+                    }
+
+                    onAuthStateChanged(auth, (u) => {
+                        setUser(u);
+                        if (u) {
+                            // Listen for data ONLY after auth is confirmed
+                            const q = query(collection(db, 'artifacts', appId, 'public', 'data', 'disc_history'));
+                            const unsubscribe = onSnapshot(q, (snapshot) => {
+                                const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                                setHistory(data.sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0)));
+                                setView('landing');
+                            }, (err) => {
+                                console.error("Firestore Listen Error:", err);
+                                setView('landing'); // Fallback to landing if DB is blocked
+                            });
+                            return () => unsubscribe();
+                        } else {
+                            setView('landing');
+                        }
+                    });
+                };
+                initialize();
+            }, []);
+
+            const handleSelect = (qId, type, category) => {
+                setAnswers(prev => {
+                    const current = prev[qId] || { L: null, M: null };
+                    if (category === 'L') {
+                        return { ...prev, [qId]: { ...current, L: type, M: current.M === type ? null : current.M } };
+                    } else {
+                        return { ...prev, [qId]: { ...current, M: type, L: current.L === type ? null : current.L } };
+                    }
+                });
+            };
+
+            const submitResult = async () => {
+                setIsSyncing(true);
+                let s = { D: 0, i: 0, S: 0, C: 0 };
+                Object.values(answers).forEach(a => {
+                    if (a.L && a.L !== 'None') s[a.L]++;
+                    if (a.M && a.M !== 'None') s[a.M]--;
+                });
+
+                const resultPayload = {
+                    name: userName,
+                    team: userTeam,
+                    scores: s,
+                    timestamp: window.DISC_CORE.serverTimestamp(),
+                    uid: user?.uid || 'anonymous'
+                };
+
+                if (user && window.DISC_CORE) {
+                    const { db, collection, addDoc, appId } = window.DISC_CORE;
+                    try {
+                        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'disc_history'), resultPayload);
+                    } catch (e) {
+                        console.error("Save failed", e);
+                    }
+                }
+                
+                setCurrentResult(s);
+                setIsSyncing(false);
+                setView('result');
+            };
+
+            const deleteResult = async (id) => {
+                if (!confirm("이 기록을 삭제하시겠습니까?")) return;
+                const { db, doc, deleteDoc, appId } = window.DISC_CORE;
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'disc_history', id));
+            };
+
+            // Views
+            if (view === 'loading') return (
+                <div className="min-h-screen flex flex-col items-center justify-center bg-slate-900 text-white">
+                    <div className="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full loading-spin mb-6"></div>
+                    <h2 className="text-xl font-black tracking-tighter text-slate-300">데이터베이스 시스템 동기화 중...</h2>
+                    <p className="text-sm text-slate-500 mt-2">Cloud Core Connection Active</p>
+                </div>
+            );
+
+            if (view === 'landing') return (
+                <div className="min-h-screen flex items-center justify-center p-6">
+                    <div className="max-w-md w-full glass-panel p-10 rounded-[3rem] shadow-2xl text-center">
+                        <div className="w-20 h-20 bg-indigo-600 rounded-3xl mx-auto mb-8 flex items-center justify-center text-white shadow-xl">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v8"/><path d="m16 6-4 4-4-4"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 18h.01"/><path d="M10 18h.01"/></svg>
+                        </div>
+                        <h1 className="text-4xl font-black text-slate-900 tracking-tighter mb-2">DISC Professional</h1>
+                        <p className="text-slate-500 font-bold text-sm mb-10">실제 진단지의 정밀 채점 알고리즘 반영</p>
+                        
+                        <div className="space-y-4">
+                            <input 
+                                type="text" 
+                                placeholder="성함" 
+                                value={userName}
+                                onChange={e => setUserName(e.target.value)}
+                                className="w-full px-6 py-4 bg-white/50 border-2 border-slate-200 rounded-2xl font-bold focus:border-indigo-500 outline-none transition-all"
+                            />
+                            <select 
+                                value={userTeam}
+                                onChange={e => setUserTeam(e.target.value)}
+                                className="w-full px-6 py-4 bg-white/50 border-2 border-slate-200 rounded-2xl font-bold focus:border-indigo-500 outline-none transition-all"
+                            >
+                                <option value="">소속 팀 선택</option>
+                                {TEAMS.map(t => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                            <button 
+                                onClick={() => userName && userTeam && setView('quiz')}
+                                disabled={!userName || !userTeam}
+                                className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black text-lg shadow-lg hover:bg-indigo-700 disabled:bg-slate-200 transition-all active:scale-95"
+                            >
+                                진단 시작하기
+                            </button>
+
+                            <button 
+                                onClick={() => setView('admin')}
+                                className="w-full mt-6 flex items-center justify-center gap-2 text-slate-400 hover:text-indigo-600 font-bold text-xs uppercase tracking-widest transition-all"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h10M7 12h10M7 16h10"/></svg>
+                                관리자 대시보드 ({history.length})
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+
+            if (view === 'quiz') {
+                const q = questions[step];
+                const cur = answers[q.id] || {};
+                return (
+                    <div className="min-h-screen p-4 md:p-12 flex flex-col items-center">
+                        <div className="max-w-3xl w-full">
+                            <div className="flex justify-between items-end mb-8 px-4">
+                                <div>
+                                    <span className="text-xs font-black text-indigo-600 tracking-widest uppercase">{userTeam}</span>
+                                    <h2 className="text-2xl font-black text-slate-900">{userName} 님</h2>
+                                </div>
+                                <div className="text-right">
+                                    <span className="text-slate-400 font-black text-sm">{step + 1} / 28</span>
+                                    <div className="w-32 h-2 bg-slate-200 rounded-full mt-2 overflow-hidden">
+                                        <div className="h-full bg-indigo-600 transition-all duration-500" style={{width: `${((step+1)/28)*100}%`}}></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="glass-panel p-8 md:p-12 rounded-[3.5rem] shadow-2xl">
+                                <p className="text-center font-bold text-slate-500 mb-10 leading-relaxed">
+                                    아래의 네 단어 중 자신을 <span className="text-indigo-600 border-b-2 border-indigo-200">가장 잘 설명하는 것(L)</span>과<br className="hidden md:block"/>
+                                    <span className="text-rose-500 border-b-2 border-rose-200">가장 설명하지 못하는 것(M)</span>을 하나씩 선택하세요.
+                                </p>
+
+                                <div className="grid gap-4">
+                                    {q.options.map((opt, i) => (
+                                        <div key={i} className="flex items-center p-5 rounded-3xl bg-white border border-slate-100 hover:border-indigo-200 hover:shadow-md transition-all">
+                                            <span className="flex-1 text-xl font-black text-slate-700">{opt.t}</span>
+                                            <div className="flex gap-3">
+                                                <button 
+                                                    onClick={() => handleSelect(q.id, opt.p, 'L')}
+                                                    className={`w-14 h-14 rounded-2xl font-black text-lg transition-all ${cur.L === opt.p ? 'bg-indigo-600 text-white shadow-lg scale-110' : 'bg-slate-50 text-slate-300 hover:text-indigo-400'}`}
+                                                >L</button>
+                                                <button 
+                                                    onClick={() => handleSelect(q.id, opt.p, 'M')}
+                                                    className={`w-14 h-14 rounded-2xl font-black text-lg transition-all ${cur.M === opt.p ? 'bg-rose-500 text-white shadow-lg scale-110' : 'bg-slate-50 text-slate-300 hover:text-rose-400'}`}
+                                                >M</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <div className="mt-12 flex gap-4">
+                                    <button 
+                                        onClick={() => setStep(Math.max(0, step - 1))}
+                                        className="flex-1 py-5 bg-slate-100 text-slate-500 rounded-2xl font-bold hover:bg-slate-200 transition-all"
+                                    >이전</button>
+                                    <button 
+                                        disabled={!cur.L || !cur.M || isSyncing}
+                                        onClick={() => step < 27 ? setStep(step + 1) : submitResult()}
+                                        className="flex-[2] py-5 bg-indigo-600 text-white rounded-2xl font-black text-lg shadow-xl disabled:opacity-20 transition-all active:scale-95"
+                                    >
+                                        {isSyncing ? '저장 중...' : (step === 27 ? '진단 결과 제출' : '다음 문항')}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (view === 'result') {
+                const data = [
+                    { name: 'D', value: currentResult.D },
+                    { name: 'I', value: currentResult.i },
+                    { name: 'S', value: currentResult.S },
+                    { name: 'C', value: currentResult.C }
+                ];
+                return (
+                    <div className="min-h-screen p-6 md:p-12 flex flex-col items-center">
+                        <div className="max-w-5xl w-full glass-panel rounded-[4rem] shadow-2xl overflow-hidden flex flex-col lg:flex-row">
+                            <div className="lg:w-96 bg-slate-900 p-12 text-white flex flex-col">
+                                <div className="mb-auto">
+                                    <span className="inline-block px-3 py-1 bg-indigo-500 rounded-full text-[10px] font-black uppercase mb-4 tracking-widest">Diagnostic Summary</span>
+                                    <h2 className="text-4xl font-black mb-1">{userName}</h2>
+                                    <p className="text-indigo-400 font-bold">{userTeam}</p>
+                                    
+                                    <div className="mt-12 space-y-6">
+                                        {data.map(d => (
+                                            <div key={d.name} className="flex justify-between items-center border-b border-white/10 pb-4">
+                                                <span className="text-3xl font-black italic">{d.name}</span>
+                                                <span className="text-3xl font-mono font-bold text-indigo-400">{d.value > 0 ? `+${d.value}` : d.value}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                                <button onClick={() => window.location.reload()} className="mt-12 w-full py-5 bg-indigo-600 rounded-2xl font-black shadow-xl hover:bg-indigo-700 transition-all">메인으로 돌아가기</button>
+                            </div>
+                            <div className="flex-1 p-10 md:p-16">
+                                <h3 className="text-3xl font-black text-slate-900 italic tracking-tighter mb-2 uppercase">Your Behavioral Profile</h3>
+                                <p className="text-slate-400 font-medium mb-10 underline decoration-indigo-200 underline-offset-4">자가 진단 정밀 분석 그래프</p>
+                                
+                                <div className="h-[450px] w-full bg-slate-50 rounded-[3rem] border border-slate-100 p-6 shadow-inner">
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <AreaChart data={data} margin={{ top: 20, right: 30, left: 0, bottom: 0 }}>
+                                            <defs>
+                                                <linearGradient id="colorVal" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.3}/>
+                                                    <stop offset="95%" stopColor="#4f46e5" stopOpacity={0}/>
+                                                </linearGradient>
+                                            </defs>
+                                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                                            <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#1e293b', fontWeight: 900, fontSize: 16}} />
+                                            <YAxis domain={[-28, 28]} hide />
+                                            <Tooltip 
+                                                contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1)', padding: '15px'}}
+                                                cursor={{stroke: '#4f46e5', strokeWidth: 2}}
+                                            />
+                                            <ReferenceLine y={0} stroke="#94a3b8" strokeWidth={2} />
+                                            <Area type="monotone" dataKey="value" stroke="#4f46e5" strokeWidth={4} fillOpacity={1} fill="url(#colorVal)" dot={{r: 10, fill: '#4f46e5', strokeWidth: 4, stroke: '#fff'}} />
+                                        </AreaChart>
+                                    </ResponsiveContainer>
+                                </div>
+                                
+                                <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div className="p-6 bg-indigo-50 rounded-3xl">
+                                        <h4 className="font-black text-indigo-900 mb-2">핵심 강점</h4>
+                                        <p className="text-sm text-indigo-700 font-medium leading-relaxed">그래프에서 가장 높은 수치를 기록한 영역이 귀하의 주된 행동 스타일이며, 업무 환경에서 가장 자연스럽게 발휘되는 역량입니다.</p>
+                                    </div>
+                                    <div className="p-6 bg-slate-100 rounded-3xl">
+                                        <h4 className="font-black text-slate-900 mb-2">해석 가이드</h4>
+                                        <p className="text-sm text-slate-600 font-medium leading-relaxed">각 수치는 타인과의 상호작용 및 과업 수행 방식을 나타내며, 조직 내 역할 모델링에 활용할 수 있습니다.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (view === 'admin') return (
+                <div className="min-h-screen p-6 md:p-12 max-w-7xl mx-auto">
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-12 gap-4 px-4">
+                        <div>
+                            <span className="text-xs font-black text-indigo-600 uppercase tracking-[0.3em]">Administrator Mode</span>
+                            <h2 className="text-5xl font-black text-slate-900 tracking-tighter italic uppercase mt-2">Team Dashboard</h2>
+                            <p className="text-slate-400 font-bold mt-2">총 {history.length}건의 진단 결과가 데이터베이스에 안전하게 보관되어 있습니다.</p>
+                        </div>
+                        <button onClick={() => setView('landing')} className="px-8 py-4 bg-slate-900 text-white rounded-2xl font-black text-sm shadow-xl active:scale-95 transition-all">나가기</button>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                        {/* Statistics Card */}
+                        <div className="lg:col-span-1 space-y-6">
+                            <div className="glass-panel p-8 rounded-[2.5rem] shadow-xl">
+                                <h3 className="text-lg font-black text-slate-800 mb-6 flex items-center gap-2">
+                                    <span className="w-2 h-6 bg-indigo-600 rounded-full"></span>
+                                    팀별 참여 현황
+                                </h3>
+                                <div className="space-y-4 max-h-[400px] overflow-y-auto custom-scroll pr-2">
+                                    {TEAMS.map(team => {
+                                        const count = history.filter(h => h.team === team).length;
+                                        if (count === 0) return null;
+                                        return (
+                                            <div key={team} className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                                                <span className="font-bold text-slate-600 text-sm">{team}</span>
+                                                <span className="px-3 py-1 bg-white rounded-lg text-indigo-600 font-black text-xs shadow-sm">{count}명</span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* History Table */}
+                        <div className="lg:col-span-2">
+                            <div className="glass-panel rounded-[3rem] shadow-xl overflow-hidden border border-slate-200">
+                                <div className="overflow-x-auto custom-scroll">
+                                    <table className="w-full text-left border-collapse">
+                                        <thead className="bg-slate-900 text-white">
+                                            <tr>
+                                                <th className="p-6 text-[11px] font-black uppercase tracking-widest opacity-60">성명 / 팀</th>
+                                                <th className="p-6 text-[11px] font-black uppercase tracking-widest opacity-60 text-center">D</th>
+                                                <th className="p-6 text-[11px] font-black uppercase tracking-widest opacity-60 text-center">I</th>
+                                                <th className="p-6 text-[11px] font-black uppercase tracking-widest opacity-60 text-center">S</th>
+                                                <th className="p-6 text-[11px] font-black uppercase tracking-widest opacity-60 text-center">C</th>
+                                                <th className="p-6 text-right"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                            {history.map((h) => (
+                                                <tr key={h.id} className="hover:bg-indigo-50/30 transition-colors group">
+                                                    <td className="p-6">
+                                                        <div className="font-black text-slate-900 text-lg">{h.name}</div>
+                                                        <div className="text-xs font-bold text-indigo-500 uppercase">{h.team}</div>
+                                                    </td>
+                                                    <td className="p-6 text-center font-mono font-black text-slate-700 text-lg">{h.scores?.D || 0}</td>
+                                                    <td className="p-6 text-center font-mono font-black text-slate-700 text-lg">{h.scores?.i || 0}</td>
+                                                    <td className="p-6 text-center font-mono font-black text-slate-700 text-lg">{h.scores?.S || 0}</td>
+                                                    <td className="p-6 text-center font-mono font-black text-slate-700 text-lg">{h.scores?.C || 0}</td>
+                                                    <td className="p-6 text-right">
+                                                        <button 
+                                                            onClick={() => deleteResult(h.id)}
+                                                            className="p-3 text-slate-300 hover:text-rose-500 transition-colors"
+                                                        >
+                                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                            {history.length === 0 && (
+                                                <tr>
+                                                    <td colSpan="6" className="p-20 text-center text-slate-400 font-bold">등록된 진단 데이터가 없습니다.</td>
+                                                </tr>
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
